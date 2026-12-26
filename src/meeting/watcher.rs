@@ -82,6 +82,11 @@ pub(crate) enum ControllerCommand {
     /// or resume it (Labs › Pause meeting recordings, macOS).
     SetRecordingPaused(bool),
     Summarize(String),
+    Analyze {
+        id: String,
+        preset: meeting::analysis::AnalysisPreset,
+        prompt: String,
+    },
     /// Record a calendar meeting from its reminder, first opening its call
     /// link when `join`.
     RecordMeeting {
@@ -356,6 +361,9 @@ pub(crate) fn controller_loop(
                 MeetingRequest::StopMeeting { id } => ControllerCommand::StopMeeting(id),
                 MeetingRequest::Toggle => ControllerCommand::Toggle,
                 MeetingRequest::Summarize(id) => ControllerCommand::Summarize(id),
+                MeetingRequest::Analyze { id, preset, prompt } => {
+                    ControllerCommand::Analyze { id, preset, prompt }
+                }
                 MeetingRequest::Import(request) => ControllerCommand::Import(request),
                 MeetingRequest::DeleteTranscript { id, entries } => {
                     ControllerCommand::DeleteTranscript { id, entries }
@@ -714,6 +722,14 @@ fn handle_command(
             }
         }
         ControllerCommand::Summarize(id) => start_notes(id, events),
+        ControllerCommand::Analyze { id, preset, prompt } => {
+            let log_id = id.clone();
+            let _ = meeting::analysis::spawn_analysis(id, preset, prompt, move |result| {
+                if let Err(error) = result {
+                    tracing::warn!(meeting = %log_id, %error, "meeting AI analysis failed");
+                }
+            });
+        }
         ControllerCommand::OfferTimedOut(id) => detector.offer_timed_out(id),
         ControllerCommand::Dismiss => {
             detector.withdraw_offer();

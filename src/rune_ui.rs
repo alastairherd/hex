@@ -375,8 +375,8 @@ pub(crate) fn destination(pane: Option<crate::control::Pane>) -> Destination {
 /// Shows `destination` in the window (the caller opens it).
 pub(crate) fn show(ui: &mut Ui, destination: Destination, tx: &mut Tx) {
     let pane = match &destination {
-        Destination::Settings | Destination::Models | Destination::RemoteDictation => Pane::General,
-        Destination::Meetings(_) => Pane::Meetings,
+        Destination::Settings | Destination::Meetings(_) => Pane::Meetings,
+        Destination::Models | Destination::RemoteDictation => Pane::General,
         Destination::Modes => {
             if crate::labs::Feature::ModesEditor.on(&ui.settings) {
                 Pane::Modes
@@ -393,11 +393,18 @@ pub(crate) fn show(ui: &mut Ui, destination: Destination, tx: &mut Tx) {
         ui.select_pane(pane, tx);
     }
     match destination {
+        Destination::Settings => {
+            ui.meetings.cloud.ensure_synced(&ui.settings);
+            ui.meetings.view = meetings::View::Settings;
+        }
         Destination::Models => picker::open(ui),
         Destination::RemoteDictation => picker::remote::open(ui),
         Destination::Meetings(Some(id)) => {
             ui.meetings.view = meetings::View::Recordings;
             ui.meetings.select(id);
+        }
+        Destination::Meetings(None) => {
+            ui.meetings.view = meetings::View::Recordings;
         }
         #[cfg(hex_capture)]
         Destination::RoutingRules => {
@@ -465,7 +472,7 @@ pub(crate) fn fixed_window() -> rune::WindowOptions {
 
 fn spec() -> AppSpec<Ui> {
     AppSpec {
-        title: "Hex".into(),
+        title: "Hex Meetings".into(),
         size: WINDOW_SIZE,
         min_size: Some(MIN_WINDOW_SIZE),
         init: Ui::fixture_base,
@@ -723,7 +730,7 @@ impl Ui {
             error: None,
             connection_error: None,
             service_settings: None,
-            pane: Pane::General,
+            pane: Pane::Meetings,
             modal: None,
             open: None,
             microphones: Ok(Default::default()),

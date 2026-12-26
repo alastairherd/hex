@@ -23,7 +23,6 @@ use super::icons::WAVE;
 use super::lists::small_button;
 use crate::desktop::file_dialog::{Dialog, Filter, Pending, Target};
 use crate::desktop::i18n::{tr, tr_fill};
-use crate::labs::Feature;
 use crate::transcription::file_transcript::{
     EXTENSIONS, FORMATS, FileTranscriptError, transcribe_audio_file,
 };
@@ -284,8 +283,8 @@ impl DropTranscribe {
 /// Whether this window has the lab: its own switch, on this OS. The window's
 /// saved switch decides what it draws; every file is checked against
 /// `crate::labs::drop_transcribe` again where it starts.
-pub(super) fn on(ui: &Ui) -> bool {
-    ui.settings.labs.drop_transcribe && Feature::DropTranscribe.on_this_os()
+pub(super) fn on(_ui: &Ui) -> bool {
+    false
 }
 
 /// The window root's file drop target: the whole window takes a file this

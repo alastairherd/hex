@@ -44,23 +44,10 @@ impl Tour {
         ))
     }
 
-    /// The tour when this run still needs it.
-    pub(super) fn start(settings: &AppSettings, platform: &PlatformState) -> Option<Tour> {
-        let ready = super::picker::Picker::default().selected_ready(settings);
-        let status = platform.setup_status(ready);
-        let completed = crate::desktop::onboarding::completion_recorded();
-        let resume = crate::desktop::onboarding::take_resume();
-        let saved = (!completed)
-            .then(crate::desktop::onboarding::saved_step)
-            .flatten();
-        (resume.is_some() || (!completed && (!status.ready() || saved.is_some()))).then(|| {
-            Tour::new(Flow::new(
-                resume.or(saved).unwrap_or(Step::Welcome),
-                status,
-                platform.caps.permissions,
-                platform.caps.practice_dictation,
-            ))
-        })
+    /// The tour is disabled in this meetings-focused fork so launch goes
+    /// straight to Meetings without dictation onboarding or model downloads.
+    pub(super) fn start(_settings: &AppSettings, _platform: &PlatformState) -> Option<Tour> {
+        None
     }
 }
 

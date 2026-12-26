@@ -90,7 +90,7 @@ pub(in crate::meeting) fn transcribe_timed(
         None => (
             [None, None],
             EchoEnvelope::default(),
-            ChunkModel::new(selection.clone()),
+            super::remote::MeetingChunkModel::Local(Box::new(ChunkModel::new(selection.clone()))),
         ),
     };
     let progress = progress::Run::begin(directory, manifest, &rolled);

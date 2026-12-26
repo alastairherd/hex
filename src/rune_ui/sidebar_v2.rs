@@ -30,6 +30,7 @@ pub(super) const RADIUS: f32 = 12.0;
 pub(super) const ITEM_H: f32 = 36.0;
 
 /// From Search to the first item.
+#[allow(dead_code)]
 pub(super) const SEARCH_GAP: f32 = 10.0;
 
 /// From the tile to the item's name.

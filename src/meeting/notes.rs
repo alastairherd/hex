@@ -516,6 +516,9 @@ fn notes_footer_for(writer: Option<&NotesWriter>, details: &str, without_a_write
         Some(NotesWriter::OpenCode { model: None }) => {
             format!("Written by OpenCode's default model; {details}")
         }
+        Some(NotesWriter::Api { model }) => {
+            format!("Written by {model} through AI API; {details}")
+        }
         None => without_a_writer.into(),
     }
 }

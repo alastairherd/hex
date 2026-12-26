@@ -13,19 +13,19 @@ use std::time::{Duration, Instant};
 use color_eyre::eyre::Result;
 
 use crate::dictation::StreamingResampler;
-use crate::transcription::models::TranscriptionSelection;
 use crate::transcription::transcript::Transcript;
 
 use super::super::echo::EchoEnvelope;
 #[cfg(test)]
 use super::super::entry::WordTiming;
 use super::super::speakers::{LiveCarryover, LiveNames};
+use super::remote::MeetingChunkModel;
 use super::rolling_cache::RollingViewCache;
 use super::{
-    AudioPacket, Chunk, ChunkModel, ChunkTranscriber, Chunked, Chunker, ERROR_FILE,
-    FloorTransitions, MAX_PENDING_AUDIO, MeetingSource, PREEMPTED_RETRY, RATE, ROLLING_FILE,
-    RollingCoverage, RollingLine, RollingOutcome, RollingTrack, SLOW_CHUNK, SYSTEM_STALL_MS,
-    TrackTranscript, TranscriptEntry, samples_ms, set_owner_only, source_index, wait_for_dictation,
+    AudioPacket, Chunk, ChunkTranscriber, Chunked, Chunker, ERROR_FILE, FloorTransitions,
+    MAX_PENDING_AUDIO, MeetingSource, PREEMPTED_RETRY, RATE, ROLLING_FILE, RollingCoverage,
+    RollingLine, RollingOutcome, RollingTrack, SLOW_CHUNK, SYSTEM_STALL_MS, TrackTranscript,
+    TranscriptEntry, samples_ms, set_owner_only, source_index, wait_for_dictation,
 };
 #[cfg(test)]
 use super::{RollingView, SpokenTranscript, join_timed_entries};
@@ -335,19 +335,15 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
 
 pub(super) fn run_rolling(
     directory: &Path,
-    selection: &TranscriptionSelection,
+    model: MeetingChunkModel,
     receiver: Receiver<AudioPacket>,
     incomplete: &[AtomicBool; 2],
     names: LiveNames,
     floor_transitions: FloorTransitions,
 ) -> (RollingOutcome, LiveCarryover) {
     crate::transcription::background_priority::deprioritize_background_thread();
-    let mut worker = RollingWorker::with_floor_transitions(
-        directory,
-        ChunkModel::new(selection.clone()),
-        names,
-        floor_transitions,
-    );
+    let mut worker =
+        RollingWorker::with_floor_transitions(directory, model, names, floor_transitions);
     loop {
         let mut disconnected = false;
         loop {

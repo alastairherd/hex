@@ -23,6 +23,7 @@ mod proxy;
 mod proxy_sign_in;
 #[cfg(target_os = "windows")]
 mod tls12;
+pub mod ws;
 
 use std::time::Duration;
 

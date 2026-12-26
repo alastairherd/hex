@@ -2,6 +2,7 @@
 //! an action. One index ([`catalog`]) and one ranking ([`rank`]) serve the
 //! ⌘K popover and, while Labs › New settings window is on, the sidebar's
 //! own field ([`sidebar`]).
+#![allow(dead_code)]
 use super::*;
 
 use rune::KeyEvent;

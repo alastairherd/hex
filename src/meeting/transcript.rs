@@ -1008,7 +1008,7 @@ impl RollingFeed {
 pub(super) struct RollingOutcome {
     tracks: [Option<TrackTranscript>; 2],
     envelope: EchoEnvelope,
-    model: ChunkModel,
+    model: remote::MeetingChunkModel,
 }
 
 impl Rolling {
@@ -1022,17 +1022,37 @@ impl Rolling {
         let floor_transitions = FloorTransitions::default();
         let worker_incomplete = incomplete.clone();
         let worker_transitions = floor_transitions.clone();
+        let cloud = crate::app_settings::meeting_cloud_transcription();
         let worker = thread::Builder::new()
             .name("meeting-transcription".into())
-            .spawn(move || {
-                run_rolling(
+            .spawn(move || match cloud.mode {
+                crate::app_settings::MeetingTranscriptionMode::Local => run_rolling(
                     &directory,
-                    &selection,
+                    remote::MeetingChunkModel::Local(Box::new(ChunkModel::new(selection))),
                     receiver,
                     &worker_incomplete,
                     names,
                     worker_transitions,
-                )
+                ),
+                crate::app_settings::MeetingTranscriptionMode::RemoteChunked => {
+                    let model = match remote::RemoteChunkModel::from_settings(cloud) {
+                        Ok(remote_model) => {
+                            remote::MeetingChunkModel::Remote(Box::new(remote_model))
+                        }
+                        Err(error) => remote::MeetingChunkModel::Unavailable(format!("{error:#}")),
+                    };
+                    run_rolling(
+                        &directory,
+                        model,
+                        receiver,
+                        &worker_incomplete,
+                        names,
+                        worker_transitions,
+                    )
+                }
+                crate::app_settings::MeetingTranscriptionMode::RemoteStreaming => {
+                    streaming::run_streaming(&directory, &selection, cloud, None, receiver, names)
+                }
             })
             .expect("meeting transcription thread must start");
         Self {
@@ -1066,8 +1086,11 @@ impl Rolling {
     }
 }
 
+mod remote;
 mod rolling;
 mod rolling_cache;
+mod streaming;
+mod streaming_protocol;
 #[cfg(test)]
 pub(in crate::meeting) use rolling::bench_four_hour_rolling_with_namer;
 use rolling::run_rolling;

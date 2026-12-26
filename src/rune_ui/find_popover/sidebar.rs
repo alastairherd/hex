@@ -2,6 +2,7 @@
 //! sidebar, and its results take the navigation's place, grouped by sidebar
 //! item, until the field is cleared. A result opens its row and the results
 //! stay, so the next one is a click away. ⌘K (Ctrl+K) focuses the field.
+#![allow(dead_code)]
 use super::*;
 use crate::labs::Feature;
 use crate::rune_ui::sidebar::SIDEBAR_PAD;

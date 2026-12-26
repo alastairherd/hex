@@ -36,7 +36,7 @@ impl Default for CaptureSettings {
     fn default() -> Self {
         let week = scrawl_capture::retention::Preset::Week.policy();
         Self {
-            enabled: true,
+            enabled: false,
             hotkey: HotkeyBinding::capture_default(),
             replay_hotkey: None,
             transcriber: CaptureTranscriber::default(),

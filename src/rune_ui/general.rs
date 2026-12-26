@@ -410,7 +410,7 @@ fn language_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
 
 /// The microphone with the input it resolves to, why another input stands
 /// in, and the listing's error while its menu is open.
-fn microphone_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
+pub(super) fn microphone_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
     let listed = ui.microphones.as_ref().ok();
     let default_name = listed.and_then(|devices| devices.system_default.as_deref());

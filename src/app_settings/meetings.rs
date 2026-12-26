@@ -112,6 +112,12 @@ pub struct MeetingSettings {
     /// OpenCode's own default model writes them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opencode_model: Option<String>,
+    /// Cloud REST or real-time WebSocket transcription settings for meetings.
+    #[serde(default)]
+    pub cloud_transcription: super::MeetingCloudTranscriptionSettings,
+    /// Direct LLM API settings for meeting summaries, chapters, and live analysis.
+    #[serde(default)]
+    pub ai: super::MeetingAiSettings,
 }
 
 /// How finished meetings are written to the meetings folder.
@@ -138,11 +144,14 @@ pub enum MeetingSummaries {
     /// The OpenCode model, which the transcript is sent to.
     #[serde(rename = "opencode")]
     OpenCode = 2,
+    /// Direct LLM API configured in Meetings › Settings › AI analysis.
+    #[serde(rename = "api")]
+    Api = 3,
 }
 
 impl MeetingSummaries {
     #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Off, Self::Mac, Self::OpenCode];
+    pub const ALL: [Self; 4] = [Self::Off, Self::Mac, Self::OpenCode, Self::Api];
 
     /// On this Mac on macOS, otherwise off.
     pub const fn platform_default() -> Self {
@@ -157,6 +166,7 @@ impl MeetingSummaries {
         match value {
             1 => Self::Mac,
             2 => Self::OpenCode,
+            3 => Self::Api,
             _ => Self::Off,
         }
     }
@@ -411,7 +421,7 @@ pub(super) const DEFAULT_LIVE_CHAPTERS: bool = true;
 impl Default for MeetingSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             hotkey: None,
             output_folder: None,
             summaries: MeetingSummaries::platform_default(),
@@ -430,6 +440,8 @@ impl Default for MeetingSettings {
             stop_when_call_ends: false,
             export: MeetingExportSettings::default(),
             opencode_model: None,
+            cloud_transcription: super::MeetingCloudTranscriptionSettings::default(),
+            ai: super::MeetingAiSettings::default(),
         }
     }
 }

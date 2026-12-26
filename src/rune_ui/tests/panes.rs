@@ -814,7 +814,7 @@ fn the_stop_every_call_recording_lab_shows_on_every_os() {
     }
 }
 
-/// Off a Mac, Summaries is a switch that turns OpenCode on.
+/// Off a Mac, Summaries is a selector with Off, OpenCode, and AI API.
 #[test]
 fn summaries_are_a_switch_off_a_mac() {
     use crate::app_settings::MeetingSummaries;
@@ -829,10 +829,18 @@ fn summaries_are_a_switch_off_a_mac() {
             MeetingSummaries::Off,
             "{scene}"
         );
-        tap(&mut rt, "meeting-summaries");
+        tap(&mut rt, "meeting-summaries-control-trigger");
+        tap(&mut rt, "meeting-summaries-control-menu-item1");
         assert_eq!(
             rt.state.settings.meetings.summaries,
             MeetingSummaries::OpenCode,
+            "{scene}"
+        );
+        tap(&mut rt, "meeting-summaries-control-trigger");
+        tap(&mut rt, "meeting-summaries-control-menu-item2");
+        assert_eq!(
+            rt.state.settings.meetings.summaries,
+            MeetingSummaries::Api,
             "{scene}"
         );
     }

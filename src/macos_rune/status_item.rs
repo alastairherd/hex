@@ -586,9 +586,11 @@ impl Row {
                 | Row::Dictate
                 | Row::PauseHex
                 | Row::Annotate
+                | Row::PasteLast
                 | Row::CopyLastDictationAudio
                 | Row::CopyRecentDictation
                 | Row::CopyLastMeetingTranscript
+                | Row::SpeechModel
                 | Row::Vocabulary
         )
     }

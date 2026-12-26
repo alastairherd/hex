@@ -817,7 +817,7 @@ fn start_main_thread() {
         Ok(actions) => Some(actions),
         Err(error) => {
             tracing::error!(%error, "could not install Hex status item; opening the window");
-            show(&pump.window, Destination::Settings);
+            show(&pump.window, Destination::Meetings(None));
             None
         }
     };

@@ -53,6 +53,19 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
         if !meeting.turns().is_empty() {
             actions.extend(copy_actions(p, pane, meeting, [None, None]));
         }
+        if active || !meeting.turns().is_empty() {
+            actions.push(button(
+                p,
+                "meeting-analyze-toggle",
+                if pane.analysis_open {
+                    tr("Hide AI")
+                } else {
+                    tr("Analyze")
+                },
+                ButtonKind::Secondary,
+                |ui: &mut Ui, _| ui.meetings.analysis_open = !ui.meetings.analysis_open,
+            ));
+        }
         if can_select {
             actions.push(selection::action(p));
         }
@@ -216,6 +229,9 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
     }
     if !meeting.chapters.is_empty() {
         body = body.child(chapters(p, meeting, &copied));
+    }
+    if let Some(panel) = super::analysis_panel::panel(ui, p, meeting) {
+        body = body.child(panel);
     }
     let transcript_label = match meeting.status {
         Status::Starting | Status::Recording if !pane.stop_pending => tr("Live transcript"),

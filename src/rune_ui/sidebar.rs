@@ -58,7 +58,6 @@ pub(super) static SCRAWL_ICON: Icon = Icon {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Pane {
     /// Dictation, output, and application basics.
-    #[default]
     General,
     /// Read-only reference for the current settings and platform.
     Shortcuts,
@@ -69,6 +68,7 @@ pub(super) enum Pane {
     /// (the `--snap` scenes render it directly).
     Modes,
     /// Recorded calls and their settings, or the setup screen while off.
+    #[default]
     Meetings,
     History,
     /// Annotate's switch, shortcut, retention, folder, transcriber, and
@@ -340,6 +340,7 @@ pub(super) fn pane_header(
 }
 
 /// A quiet back button for a pane opened from a list inside it.
+#[allow(dead_code)]
 pub(super) fn back_button(
     p: Paint,
     label: &str,
@@ -410,31 +411,37 @@ pub(super) fn sidebar_width(p: Paint) -> f32 {
 }
 
 pub(super) fn sidebar(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> El {
-    let labs_slot = nav_slot(
-        p,
-        "nav-labs",
-        &labs::LABS_ICON,
-        tr("Labs"),
-        ui.labs_open,
-        |ui, tx| {
-            if !ui.labs_open {
-                labs::open(ui, tx);
-            }
-        },
-    );
-    let whats_new = pane_slot(ui, p, Pane::WhatsNew);
-    // Labs › New settings window: Labs goes last, as in the design.
-    let mut tail = [labs_slot, whats_new];
-    if p.rows_v2 {
-        tail.reverse();
-    }
+    let meetings_active = ui.pane == Pane::Meetings
+        && !ui.labs_open
+        && ui.meetings.view == meetings::View::Recordings;
+    let settings_active =
+        ui.pane == Pane::Meetings && !ui.labs_open && ui.meetings.view == meetings::View::Settings;
     let nav = lists::source_list(col().key("nav"))
-        .children(
-            labs::main_panes(ui)
-                .into_iter()
-                .map(|pane| pane_slot(ui, p, pane)),
-        )
-        .children(tail);
+        .child(nav_slot(
+            p,
+            "nav-meetings",
+            &MEETINGS_ICON,
+            tr("Meetings"),
+            meetings_active,
+            |ui, tx| {
+                ui.labs_open = false;
+                ui.select_pane(Pane::Meetings, tx);
+                meetings::select_view(ui, meetings::View::Recordings, tx);
+            },
+        ))
+        .child(nav_slot(
+            p,
+            "nav-meeting-settings",
+            &SETTINGS_ICON,
+            tr("Settings"),
+            settings_active,
+            |ui, tx| {
+                ui.labs_open = false;
+                ui.select_pane(Pane::Meetings, tx);
+                ui.meetings.cloud.ensure_synced(&ui.settings);
+                meetings::select_view(ui, meetings::View::Settings, tx);
+            },
+        ));
     let width = sidebar_width(p);
     let edge = if p.rows_v2 {
         sidebar_v2::EDGE
@@ -451,17 +458,6 @@ pub(super) fn sidebar(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> El {
         .pb(edge)
         .px(edge)
         .child(
-            find_popover::trigger(ui, p).mb(if find_popover::sidebar::active(ui) {
-                find_popover::sidebar::RESULTS_GAP
-            } else if p.rows_v2 {
-                tune!(p, search_gap, sidebar_v2::SEARCH_GAP)
-            } else {
-                tune!(p, search_gap, SIDEBAR_PAD)
-            }),
-        )
-        .child(if find_popover::sidebar::active(ui) {
-            find_popover::sidebar::results(ui, p)
-        } else {
             col()
                 .key("nav-scroll")
                 .grow(1.0)
@@ -469,13 +465,14 @@ pub(super) fn sidebar(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> El {
                 .min_h(0.0)
                 .clip_soft(0.0)
                 .scroll(ScrollSpec::default())
-                .child(nav)
-        })
+                .child(nav),
+        )
         // Labs › New settings window: no rule over the footer.
         .children((!p.rows_v2).then(|| rule(p, "footer-rule").mx(-edge).my(SIDEBAR_PAD)))
         .child(footer(ui, p, cx))
 }
 
+#[allow(dead_code)]
 fn pane_slot(ui: &Ui, p: Paint, pane: Pane) -> El {
     nav_slot(
         p,

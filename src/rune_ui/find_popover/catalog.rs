@@ -134,6 +134,7 @@ pub(super) fn entries(ui: &Ui) -> Vec<Entry> {
 
 /// Match the live keycaps only in sidebar search. Keep bindings out of the
 /// popover's cached index and preserve the pane's task order.
+#[allow(dead_code)]
 pub(super) fn shortcut_hits(ui: &Ui, query: &str) -> Vec<Entry> {
     if query.trim().is_empty() {
         return Vec::new();

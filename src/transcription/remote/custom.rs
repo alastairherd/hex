@@ -35,10 +35,11 @@ pub enum CustomProtocol {
     Deepgram,
     Elevenlabs,
     Assemblyai,
+    AzureSpeechFast,
 }
 
 impl CustomProtocol {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::OpenaiChat,
         Self::OpenaiResponses,
         Self::GoogleGemini,
@@ -47,6 +48,7 @@ impl CustomProtocol {
         Self::Deepgram,
         Self::Elevenlabs,
         Self::Assemblyai,
+        Self::AzureSpeechFast,
     ];
     pub fn is_chat(self) -> bool {
         matches!(
@@ -72,6 +74,7 @@ impl CustomProtocol {
             Self::Deepgram => "https://api.deepgram.com",
             Self::Elevenlabs => "https://api.elevenlabs.io",
             Self::Assemblyai => "https://api.assemblyai.com",
+            Self::AzureSpeechFast => super::azure_fast::DEFAULT_BASE_URL,
         }
     }
     pub fn label(self) -> &'static str {
@@ -84,6 +87,7 @@ impl CustomProtocol {
             Self::Deepgram => "Deepgram",
             Self::Elevenlabs => "ElevenLabs",
             Self::Assemblyai => "AssemblyAI",
+            Self::AzureSpeechFast => "Azure Speech / MAI-Transcribe 2.5",
         }
     }
     pub fn as_str(self) -> &'static str {
@@ -96,6 +100,7 @@ impl CustomProtocol {
             Self::Deepgram => "deepgram",
             Self::Elevenlabs => "elevenlabs",
             Self::Assemblyai => "assemblyai",
+            Self::AzureSpeechFast => "azure-speech-fast",
         }
     }
 }
@@ -188,6 +193,20 @@ pub(crate) fn transcribe(
         validate_header(name, value)?;
     }
     let extra = parse_extra_json_object(&call.extra_body)?;
+    if call.protocol == CustomProtocol::AzureSpeechFast {
+        let phrases = super::azure_fast::split_phrases(asr_prompt(&call));
+        let request = super::azure_fast::AzureFastRequest {
+            base_url: &base_url,
+            model_id: &call.model_id,
+            wav: &call.wav,
+            language: None,
+            diarization: false,
+            phrases: &phrases,
+            extra_body: &extra,
+        };
+        return super::azure_fast::transcribe(&request, secrets, &cancel)
+            .map(|result| result.transcript.text.trim().to_owned());
+    }
     if call.protocol == CustomProtocol::Deepgram && !extra.is_empty() {
         return Err("Deepgram sends audio directly and does not accept a JSON body".into());
     }
@@ -247,6 +266,7 @@ pub(crate) fn transcribe(
                 let request = audio_request(model, &call, secrets, &extra, false);
                 transcribe_request(&client, request, secrets, &cancel).await
             }
+            CustomProtocol::AzureSpeechFast => unreachable!("handled above"),
             CustomProtocol::Assemblyai => {
                 let model = assemblyai(&base_url, secrets).transcription(call.model_id.as_str());
                 let mut body_extra = extra.clone();
@@ -498,23 +518,8 @@ fn failed(error: &opencode_ai::AiError, secrets: &CustomSecrets, cancel: &Atomic
         (None, None) => "custom API request failed".into(),
     }
 }
-fn is_sensitive_header(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    ["auth", "key", "token", "secret", "cookie"]
-        .iter()
-        .any(|word| name.contains(word))
-}
-
-fn redacted(mut text: String, secrets: &CustomSecrets) -> String {
-    if secrets.api_key.len() >= 4 {
-        text = text.replace(&secrets.api_key, "<redacted>");
-    }
-    for (name, value) in &secrets.headers {
-        if !value.is_empty() && (is_sensitive_header(name) || value.len() >= 8) {
-            text = text.replace(value, "<redacted>");
-        }
-    }
-    text
+fn redacted(text: String, secrets: &CustomSecrets) -> String {
+    super::secrets::redact_secrets(&text, secrets)
 }
 
 #[cfg(test)]

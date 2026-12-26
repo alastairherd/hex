@@ -31,7 +31,7 @@ pub(crate) struct UpdateOffer {
 
 impl UpdateOffer {
     /// Whether a recording meeting currently blocks this offer.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[allow(dead_code)]
     pub(crate) fn is_held(&self, meeting_recording: bool) -> bool {
         meeting_recording && self.held_by_meeting
     }

@@ -35,6 +35,16 @@ pub struct CustomSecrets {
 }
 
 impl CustomSecrets {
+    /// Constructs a `CustomSecrets` holding only `api_key` with empty headers
+    /// and provider maps.
+    #[cfg(test)]
+    pub fn with_api_key(api_key: impl Into<String>) -> Self {
+        Self {
+            api_key: api_key.into(),
+            ..Self::default()
+        }
+    }
+
     /// Resolves the secret pair for `provider_id`. Manual slots ("" and
     /// "custom") use the legacy `api_key`/`headers` pair; a named provider uses
     /// only its own stored slot so keys never leak between providers.
@@ -260,6 +270,63 @@ pub fn update_shared_secrets(
     update: impl FnOnce(&mut CustomSecrets),
 ) -> Result<CustomSecrets, String> {
     CustomSecretStore::new()?.update(update)
+}
+
+/// Loads the secret pair stored under a meeting slot key (for example
+/// `meeting:chunked:azure-speech-fast`, `meeting:streaming:azure-mai-realtime`,
+/// or `meeting:ai:openai-compatible`).
+pub fn load_meeting_secret(slot: &str) -> Result<CustomSecrets, String> {
+    Ok(shared_secrets()?.for_provider(slot))
+}
+
+/// Saves the secret pair stored under a meeting slot key atomically in
+/// `remote-secrets.json`.
+pub fn save_meeting_secret(
+    slot: &str,
+    api_key: String,
+    headers: BTreeMap<String, String>,
+) -> Result<(), String> {
+    update_shared_secrets(|secrets| {
+        secrets.set_provider(slot, api_key, headers);
+    })?;
+    Ok(())
+}
+
+/// Whether `slot` currently has a non-empty API key saved in
+/// `remote-secrets.json`.
+pub fn has_meeting_secret(slot: &str) -> bool {
+    load_meeting_secret(slot).is_ok_and(|secrets| !secrets.api_key.trim().is_empty())
+}
+
+fn is_sensitive_header_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["auth", "key", "token", "secret", "cookie"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// Strips API keys and sensitive/long custom header values from `message`
+/// before logging or showing errors in the UI.
+pub fn redact_secrets(message: &str, secrets: &CustomSecrets) -> String {
+    let mut out = message.to_owned();
+    if secrets.api_key.len() >= 4 {
+        out = out.replace(&secrets.api_key, "<redacted>");
+        let bare = secrets
+            .api_key
+            .strip_prefix("Bearer ")
+            .or_else(|| secrets.api_key.strip_prefix("bearer "))
+            .map(str::trim)
+            .unwrap_or("");
+        if bare.len() >= 4 {
+            out = out.replace(bare, "<redacted>");
+        }
+    }
+    for (name, value) in &secrets.headers {
+        if !value.is_empty() && (is_sensitive_header_name(name) || value.len() >= 8) {
+            out = out.replace(value, "<redacted>");
+        }
+    }
+    out
 }
 
 #[cfg(test)]

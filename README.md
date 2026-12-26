@@ -1,4 +1,33 @@
-# Hex
+# Hex Meetings (Fork of Hex)
+
+A trimmed, meetings-focused fork of [anomalyco/hex](https://github.com/anomalyco/hex) that adds API-key-powered online and real-time meeting transcription plus live AI transcript analysis, while stripping away the non-meeting desktop clutter.
+
+## What's Added
+
+- **Online chunked transcription (`Meetings › Settings › Cloud transcription`):**
+  - **Microsoft Azure Speech / `MAI-Transcribe-2.5`** (Fast Transcription REST API with keyword phraseList biasing, language selection, word/phrase timing, and optional speaker diarization).
+  - **OpenRouter / OpenAI Transcriptions** (e.g. `microsoft/mai-transcribe-2.5`, `whisper-1`, `gpt-4o-transcribe`) plus Deepgram, ElevenLabs, AssemblyAI, Google Transcriptions, OpenAI Chat, and Google Gemini.
+- **Real-time WebSocket streaming (`Meetings › Settings › Cloud transcription`):**
+  - **Azure `MAI-Transcribe-2-Streaming`** (`wss://<resource>.services.ai.azure.com/mai/v1/realtime?intent=transcription`, client-side pause commit with `turn_detection: null`, proactive 55-min session rotation).
+  - **OpenAI Realtime Transcription** (`wss://api.openai.com/v1/realtime?intent=transcription`, automatic 16 kHz → 24 kHz PCM16 resampling).
+  - **Deepgram Live** (`wss://api.deepgram.com/v1/listen`, raw binary PCM16 frames, interim replacement, finalized word timings, KeepAlive/CloseStream).
+- **Direct LLM API key & live AI transcript analysis (`Meetings › Settings › AI analysis` + `Analyze` panel):**
+  - Supports **OpenAI-compatible** (OpenAI, OpenRouter, Azure OpenAI, Ollama / local endpoints), **Anthropic (Claude)**, and **Google Gemini**.
+  - Works for Hex's built-in **Summaries, Titles, and Live Chapters** (`Summaries › AI API`) on every OS without Apple Intelligence or OpenCode.
+  - Adds an in-meeting **AI analysis** panel with presets (*Live summary*, *Action items*, *Questions & insights*), custom prompts, optional periodic **Auto-analyze live** during active calls, copy buttons, error banners, and per-meeting `analyses.json` history (`0600`).
+- **Secure secret storage:** All API keys live strictly in owner-only `0600` `remote-secrets.json` (never in `settings.json`, `analyses.json`, or error messages).
+
+## What's Trimmed
+
+- Opens directly into **Meetings** (`Hex Meetings` window title) with a minimal 2-item sidebar (**Meetings** and **Settings**).
+- Hides **General**, **Output**, **History**, **Labs**, **Annotate**, **Capture**, **Shortcuts**, **Modes**, **What's new**, sidebar search, and the dictation file-drop overlay.
+- Disables first-run dictation onboarding, global dictation auto-listen (`enable_on_launch: false`), and Annotate/Capture (`capture.enabled: false`) by default, while keeping **Meetings** enabled by default (`meetings.enabled: true`).
+- Trims the system tray and macOS menu bar to meeting controls (**Show Hex Meetings**, **Record meeting** / **Stop & transcribe**, **Copy last meeting transcript**, **Quit**).
+- Moves **Microphone** selection and an optional **Local speech model** picker directly into **Meetings › Settings**.
+
+---
+
+# Hex (Upstream)
 
 <a href="https://opencode.ai"><picture><source media="(prefers-color-scheme: dark)" srcset="https://opencode.ai/brand/badges/opencode-built-with-g-dark-20.svg"><img alt="Built with OpenCode" src="https://opencode.ai/brand/badges/opencode-built-with-g-light-20.svg" height="20" /></picture></a>
 

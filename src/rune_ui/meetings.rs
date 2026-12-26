@@ -19,7 +19,6 @@ use rune_kit::{
 
 use super::controls::{
     ButtonKind, DESCRIPTION, METRICS, Paint, PushSize, button, card, page, pulsing_dot,
-    segmented_tx,
 };
 use super::list_detail::{self as ld, Item};
 use super::lists::{Tone, dismissible_error_panel, error_panel, status_pill};
@@ -30,7 +29,9 @@ use crate::desktop::file_dialog::{Dialog, Filter, Pending, Target};
 use crate::desktop::i18n::{tr, tr_fill, tr_named};
 
 mod again;
+mod analysis_panel;
 pub(in crate::rune_ui) mod audio_source;
+pub(in crate::rune_ui) mod cloud_settings;
 mod detail;
 mod fixture;
 mod header;
@@ -160,6 +161,9 @@ pub(super) struct Meeting {
     pub(super) tags: Vec<String>,
     pub(super) summary: Option<String>,
     pub(super) notes_running: bool,
+    pub(super) analysis_running: bool,
+    pub(super) analysis_error: Option<String>,
+    pub(super) analyses: std::sync::Arc<[crate::meeting::analysis::MeetingAnalysisEntry]>,
     /// Labs › Transcribe meetings again: the run under way, or how the
     /// last one failed.
     pub(super) again: Option<crate::meeting::retranscribe::Progress>,
@@ -243,11 +247,15 @@ pub(super) fn setup_shown(ui: &Ui) -> bool {
     !available(ui) && !crate::policy::Policy::current().locks(crate::policy::Lock::Meetings)
 }
 
-/// Whether something can write a meeting's notes when asked: OpenCode once
-/// Summaries chooses it, otherwise Apple Intelligence on a Mac that has it.
+/// Whether something can write a meeting's notes when asked: OpenCode or AI
+/// API once Summaries chooses it, otherwise Apple Intelligence on a Mac that
+/// has it.
 fn notes_available(ui: &Ui) -> bool {
-    ui.settings.meetings.summaries == crate::app_settings::MeetingSummaries::OpenCode
-        || apple_intelligence_here(ui)
+    matches!(
+        ui.settings.meetings.summaries,
+        crate::app_settings::MeetingSummaries::OpenCode
+            | crate::app_settings::MeetingSummaries::Api
+    ) || apple_intelligence_here(ui)
 }
 
 /// Whether this Mac has Apple Intelligence: the other half of the writer
@@ -313,6 +321,9 @@ pub(super) struct MeetingsPane {
     copied: Option<(String, String, Instant)>,
     pub(super) start_pending: bool,
     pub(super) stop_pending: bool,
+    pub(super) analysis_open: bool,
+    pub(super) analysis_prompt: TextEdit,
+    pub(in crate::rune_ui) cloud: cloud_settings::CloudDraft,
     pub(in crate::rune_ui) radar_terms: radar_terms::RadarTermsDraft,
     /// Where Linux and Windows perform meeting requests.
     #[cfg(not(target_os = "macos"))]
@@ -603,33 +614,8 @@ fn settings_action(ui: &Ui, p: Paint) -> Option<El> {
 /// The header's `Recordings | Settings` switch, beside the title so it stays
 /// put whichever view shows; none while the opt-in card does, and none under
 /// refined navigation, where Recordings drills into Settings.
-pub(super) fn view_switch(ui: &Ui, p: Paint) -> Option<El> {
-    if p.refined || !available(ui) {
-        return None;
-    }
-    let views = [tr("Recordings"), tr("Settings")];
-    let selected = match ui.meetings.view {
-        View::Recordings => 0,
-        View::Settings => 1,
-    };
-    Some(segmented_tx(
-        p,
-        "meetings-view",
-        tr("View"),
-        &views,
-        selected,
-        |ui: &mut Ui, index: usize, tx: &mut Tx| {
-            select_view(
-                ui,
-                if index == 0 {
-                    View::Recordings
-                } else {
-                    View::Settings
-                },
-                tx,
-            );
-        },
-    ))
+pub(super) fn view_switch(_ui: &Ui, _p: Paint) -> Option<El> {
+    None
 }
 
 pub(super) fn select_view(ui: &mut Ui, view: View, tx: &mut Tx) {
@@ -639,6 +625,9 @@ pub(super) fn select_view(ui: &mut Ui, view: View, tx: &mut Tx) {
         ui.meetings.view = view;
         ui.meetings.renaming = None;
         ui.meetings.tagging = None;
+        if view == View::Settings {
+            ui.meetings.cloud.ensure_synced(&ui.settings);
+        }
     }
 }
 

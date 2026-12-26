@@ -11,16 +11,21 @@ use crate::desktop::i18n::tr;
 pub(super) enum NotesWriter {
     AppleIntelligence,
     OpenCode,
+    Api,
 }
 
 impl NotesWriter {
     /// The writer for a Summaries choice on a computer with (or without)
-    /// Apple Intelligence. Summaries › OpenCode always uses OpenCode.
+    /// Apple Intelligence. Summaries › OpenCode always uses OpenCode, and
+    /// Summaries › AI API always uses the configured direct LLM API.
     pub(super) fn for_choice(summaries: MeetingSummaries, apple_intelligence: bool) -> Self {
-        if summaries != MeetingSummaries::OpenCode && apple_intelligence {
-            Self::AppleIntelligence
-        } else {
-            Self::OpenCode
+        match summaries {
+            MeetingSummaries::Api => Self::Api,
+            MeetingSummaries::OpenCode => Self::OpenCode,
+            MeetingSummaries::Mac | MeetingSummaries::Off if apple_intelligence => {
+                Self::AppleIntelligence
+            }
+            MeetingSummaries::Mac | MeetingSummaries::Off => Self::OpenCode,
         }
     }
 
@@ -29,6 +34,7 @@ impl NotesWriter {
         match self {
             Self::AppleIntelligence => tr("Writing a title and summary with Apple Intelligence…"),
             Self::OpenCode => tr("Writing a title and summary with OpenCode…"),
+            Self::Api => tr("Writing a title and summary with AI API…"),
         }
     }
 }

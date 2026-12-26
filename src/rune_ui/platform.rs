@@ -705,6 +705,12 @@ pub(super) enum MeetingRequest {
     },
     Trash(String),
     Summarize(String),
+    /// Run an AI transcript analysis against a live or completed meeting.
+    Analyze {
+        id: String,
+        preset: crate::meeting::analysis::AnalysisPreset,
+        prompt: String,
+    },
     /// Labs › Transcribe meetings again: start, cancel, restore, or dismiss.
     Retranscribe(crate::meeting::retranscribe::Request),
     Reveal(crate::meeting::RevealTarget),

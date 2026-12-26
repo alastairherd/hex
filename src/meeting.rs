@@ -51,6 +51,7 @@ pub(crate) use os::{
 };
 pub(crate) use os::{open_folder, reveal};
 pub(crate) mod active;
+pub mod analysis;
 mod delete;
 mod delta;
 mod echo;
@@ -64,6 +65,7 @@ pub(crate) mod generator;
 pub(crate) mod import;
 pub mod import_request;
 mod language;
+pub(crate) mod llm;
 #[cfg(any(target_os = "windows", test))]
 mod loopback_route;
 mod markdown;
@@ -226,6 +228,12 @@ pub enum MeetingRequest {
     Toggle,
     /// Regenerate Apple Intelligence notes for a completed meeting.
     Summarize(String),
+    /// Run an AI transcript analysis against a live or completed meeting.
+    Analyze {
+        id: String,
+        preset: analysis::AnalysisPreset,
+        prompt: String,
+    },
     /// Import a local audio file as a meeting (macOS; Meetings › Import
     /// audio…, or `hex meetings import`).
     Import(import_request::ImportRequest),
@@ -648,6 +656,7 @@ pub fn record(
         let titles = notes::ProvisionalTitles::start(manifest.id.clone());
         let live_chapters = crate::app_settings::meeting_live_chapters()
             .then(|| chapters::LiveChapters::start(manifest.id.clone()));
+        let live_analyzer = analysis::LiveAnalyzer::start(manifest.id.clone(), meeting_dir.clone());
         println!("Recording '{}' (Ctrl-C to stop)", manifest.title);
         let take_updates = |manifest: &mut MeetingManifest| {
             if let Some(title) = titles.take() {
@@ -673,6 +682,7 @@ pub fn record(
         }
         drop(titles);
         drop(live_chapters);
+        drop(live_analyzer);
         keep_rename(&meeting_dir, &mut manifest);
         drop(system_capture);
         drop(microphone_capture);

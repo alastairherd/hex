@@ -23,6 +23,7 @@ mod dictation_processing;
 mod extra_shortcuts;
 mod hotkeys;
 mod labs;
+mod meeting_cloud;
 mod meeting_folder;
 mod meetings;
 mod microphone_key;
@@ -52,6 +53,7 @@ pub use dictation_processing::{
 pub use extra_shortcuts::*;
 pub use hotkeys::*;
 pub use labs::*;
+pub use meeting_cloud::*;
 pub use meeting_folder::default_meeting_output_folder;
 pub use meetings::*;
 #[cfg_attr(not(target_os = "macos"), allow(unused_imports))]
@@ -563,7 +565,7 @@ impl Default for AppSettings {
             experimental: ExperimentalSettings::default(),
             labs: LabsSettings::default(),
             screenshots: ScreenshotSettings::default(),
-            enable_on_launch: true,
+            enable_on_launch: false,
             paste_with_shift: false,
             gnome_keyboard_shortcuts: false,
             share_dictation_shortcut: false,
@@ -927,6 +929,10 @@ impl AppSettings {
             self.experimental.hex_microphone_strength,
         );
         MEETING_SUMMARIES.store(self.meetings.summaries as u8, Ordering::Release);
+        meeting_cloud::apply_meeting_cloud_runtime(
+            &self.meetings.cloud_transcription,
+            &self.meetings.ai,
+        );
         crate::meeting::generator::set_summary_model(self.meetings.opencode_model.as_deref());
         MEETING_INDICATOR_ENABLED.store(self.meetings.show_recording_indicator, Ordering::Release);
         MEETING_INDICATOR_CORNER.store(

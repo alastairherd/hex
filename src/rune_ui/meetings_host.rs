@@ -56,6 +56,9 @@ impl LocalMeetings {
             MeetingRequest::Summarize(id) => {
                 crate::meeting::runtime::request(Controller::Summarize(id))
             }
+            MeetingRequest::Analyze { id, preset, prompt } => {
+                crate::meeting::runtime::request(Controller::Analyze { id, preset, prompt })
+            }
             MeetingRequest::Retranscribe(request) => crate::meeting::retranscribe::perform(request),
             MeetingRequest::Rename { id, title } => crate::meeting::rename(&id, &title)
                 .map(|_| ())
@@ -315,6 +318,9 @@ fn pane_meeting_with(
             again,
             Some(crate::meeting::retranscribe::Progress::Running { .. })
         ) && crate::meeting::notes_in_progress(&meeting.id),
+        analysis_running: crate::meeting::analysis::analysis_in_progress(&meeting.id),
+        analysis_error: crate::meeting::analysis::last_error(&meeting.id),
+        analyses: crate::meeting::analysis::read_analyses(&folder).into(),
         again,
         has_previous: crate::meeting::retranscribe::has_previous(&folder),
         reveal: crate::meeting::RevealTarget::for_meeting(manifest, &folder),

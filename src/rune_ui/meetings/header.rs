@@ -2,26 +2,22 @@
 //! and back button, Escape back to Recordings, and the trailing Settings
 //! button.
 
-use super::super::{Pane, sidebar};
+use super::super::Pane;
 use super::*;
 
 /// The pane header's title: `Meeting settings` while the refined Settings
 /// subpage shows, otherwise `Meetings`.
-pub(in crate::rune_ui) fn header_title(ui: &Ui, p: Paint) -> &'static str {
-    if p.refined && available(ui) && ui.meetings.view == View::Settings {
-        tr("Meeting settings")
+pub(in crate::rune_ui) fn header_title(ui: &Ui, _p: Paint) -> &'static str {
+    if available(ui) && ui.meetings.view == View::Settings {
+        tr("Settings")
     } else {
         tr("Meetings")
     }
 }
 
-/// The drill-in back button while the refined Settings subpage shows.
-pub(in crate::rune_ui) fn header_back(ui: &Ui, p: Paint) -> Option<El> {
-    (p.refined && available(ui) && ui.meetings.view == View::Settings).then(|| {
-        sidebar::back_button(p, tr("Back to Meetings"), |ui, tx| {
-            select_view(ui, View::Recordings, tx)
-        })
-    })
+/// The drill-in back button is unused since Meetings and Settings live in the sidebar.
+pub(in crate::rune_ui) fn header_back(_ui: &Ui, _p: Paint) -> Option<El> {
+    None
 }
 
 /// Escape on the refined Settings subpage returns to Recordings. Inline

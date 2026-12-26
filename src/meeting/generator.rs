@@ -19,6 +19,7 @@ pub(crate) mod plain;
 
 /// OpenCode's models take far more than any excerpt Hex sends.
 const OPENCODE_CONTEXT_TOKENS: usize = 32_000;
+const API_CONTEXT_TOKENS: usize = 64_000;
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 pub struct GeneratedNotes {
@@ -42,6 +43,10 @@ pub enum NotesWriter {
         /// OpenCode's own default answered.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+    },
+    #[serde(rename = "api")]
+    Api {
+        model: String,
     },
 }
 
@@ -86,6 +91,7 @@ enum Writer {
     #[cfg(target_os = "macos")]
     AppleIntelligence,
     OpenCode,
+    Api,
 }
 
 /// The writer for a meeting's notes now: the one Summaries names, or, with
@@ -98,6 +104,7 @@ fn writer() -> Result<Writer, String> {
         crate::app_settings::meeting_summaries(),
         on_this_mac,
         crate::desktop::opencode_service::running,
+        || super::llm::configured().map(|_| ()),
     )
 }
 
@@ -105,11 +112,13 @@ fn decide(
     summaries: MeetingSummaries,
     on_this_mac: impl FnOnce() -> Result<Writer, String>,
     opencode_running: impl FnOnce() -> bool,
+    api_ready: impl FnOnce() -> Result<(), String>,
 ) -> Result<Writer, String> {
     match summaries {
         MeetingSummaries::Mac => on_this_mac(),
         MeetingSummaries::OpenCode if opencode_running() => Ok(Writer::OpenCode),
         MeetingSummaries::OpenCode => Err("OpenCode isn't running".into()),
+        MeetingSummaries::Api => api_ready().map(|()| Writer::Api),
         MeetingSummaries::Off => on_this_mac()
             .map_err(|_| "Turn on Summaries in Meetings › Settings to write meeting notes".into()),
     }
@@ -156,6 +165,7 @@ pub(crate) fn context_tokens() -> usize {
         #[cfg(target_os = "macos")]
         Ok(Writer::AppleIntelligence) => crate::apple_intelligence::context_tokens(),
         Ok(Writer::OpenCode) => OPENCODE_CONTEXT_TOKENS,
+        Ok(Writer::Api) => API_CONTEXT_TOKENS,
         Err(_) => 0,
     }
 }
@@ -189,6 +199,21 @@ pub(crate) fn generate_notes(
                 ..notes
             })
         }
+        Writer::Api => {
+            let cancelled = AtomicBool::new(false);
+            let (notes, model) = super::llm::complete_json::<GeneratedNotes>(
+                instructions,
+                prompt,
+                r#"{"title": "...", "summary": "..."}"#,
+                timeout,
+                &cancelled,
+            )
+            .map_err(GenerationError::Failed)?;
+            Ok(GeneratedNotes {
+                written_by: Some(NotesWriter::Api { model }),
+                ..notes
+            })
+        }
     }
 }
 
@@ -206,6 +231,18 @@ pub(crate) fn generate_title(
         Writer::OpenCode => {
             opencode::<GeneratedNotes>(instructions, prompt, r#"{"title": "..."}"#, timeout)
                 .map(|notes| notes.title)
+        }
+        Writer::Api => {
+            let cancelled = AtomicBool::new(false);
+            super::llm::complete_json::<GeneratedNotes>(
+                instructions,
+                prompt,
+                r#"{"title": "..."}"#,
+                timeout,
+                &cancelled,
+            )
+            .map(|(notes, _)| notes.title)
+            .map_err(GenerationError::Failed)
         }
     }
 }
@@ -227,6 +264,18 @@ pub(crate) fn generate_chapter(
             r#"{"title": "...", "summary": "...", "same_topic": true}"#,
             timeout,
         ),
+        Writer::Api => {
+            let cancelled = AtomicBool::new(false);
+            super::llm::complete_json(
+                instructions,
+                prompt,
+                r#"{"title": "...", "summary": "...", "same_topic": true}"#,
+                timeout,
+                &cancelled,
+            )
+            .map(|(chapter, _)| chapter)
+            .map_err(GenerationError::Failed)
+        }
     }
 }
 
@@ -248,6 +297,18 @@ pub(crate) fn generate_chapter_lines(
             timeout,
         )
         .map(|generated| generated.lines),
+        Writer::Api => {
+            let cancelled = AtomicBool::new(false);
+            super::llm::complete_json::<GeneratedChapterLines>(
+                instructions,
+                prompt,
+                r#"{"lines": [12, 13]}"#,
+                timeout,
+                &cancelled,
+            )
+            .map(|(generated, _)| generated.lines)
+            .map_err(GenerationError::Failed)
+        }
     }
 }
 
@@ -374,28 +435,38 @@ mod tests {
     fn the_writer_is_exactly_the_one_chosen() {
         let unavailable = || Err::<Writer, String>("Turn on Apple Intelligence".into());
         let never = || -> bool { panic!("On this Mac never asks for OpenCode") };
+        let api_ok = || Ok::<(), String>(());
+        let api_err = || Err::<(), String>("Missing API key".into());
         assert_eq!(
-            decide(MeetingSummaries::Mac, unavailable, never),
+            decide(MeetingSummaries::Mac, unavailable, never, api_ok),
             Err("Turn on Apple Intelligence".into())
         );
         assert_eq!(
-            decide(MeetingSummaries::OpenCode, unavailable, || true),
+            decide(MeetingSummaries::OpenCode, unavailable, || true, api_err),
             Ok(Writer::OpenCode)
         );
         assert_eq!(
-            decide(MeetingSummaries::OpenCode, unavailable, || false),
+            decide(MeetingSummaries::OpenCode, unavailable, || false, api_ok),
             Err("OpenCode isn't running".into())
         );
-        assert!(decide(MeetingSummaries::Off, unavailable, never).is_err());
+        assert_eq!(
+            decide(MeetingSummaries::Api, unavailable, never, api_ok),
+            Ok(Writer::Api)
+        );
+        assert_eq!(
+            decide(MeetingSummaries::Api, unavailable, never, api_err),
+            Err("Missing API key".into())
+        );
+        assert!(decide(MeetingSummaries::Off, unavailable, never, api_ok).is_err());
         #[cfg(target_os = "macos")]
         {
             let available = || Ok(Writer::AppleIntelligence);
             assert_eq!(
-                decide(MeetingSummaries::Mac, available, never),
+                decide(MeetingSummaries::Mac, available, never, api_ok),
                 Ok(Writer::AppleIntelligence)
             );
             assert_eq!(
-                decide(MeetingSummaries::Off, available, never),
+                decide(MeetingSummaries::Off, available, never, api_ok),
                 Ok(Writer::AppleIntelligence),
                 "asked directly, notes stay on this Mac"
             );

@@ -9,9 +9,8 @@ use crate::rune_ui::lists::row_button;
 use rune::{El, Icon, row, text};
 
 use super::controls::{
-    ButtonKind, CardRow, Choice, DESCRIPTION, Paint, SELECT_WIDTH, SelectAction, card,
-    folder_label, folding, icon_row, icon_toggle_row, nested, note, section, select_sized,
-    setting_row,
+    ButtonKind, CardRow, Choice, DESCRIPTION, Paint, SELECT_WIDTH, SelectAction, folder_label,
+    folding, icon_row, icon_toggle_row, nested, note, section, select_sized, setting_row,
 };
 use super::lists::{PermissionControl, permission_control};
 use super::paste_access::PasteAccess;
@@ -347,11 +346,16 @@ fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
             MeetingSummaries::OpenCode => {
                 (tr("Sends the transcript to your OpenCode model"), p.muted())
             }
+            MeetingSummaries::Api => (
+                tr("Sends the transcript to your configured AI API"),
+                p.muted(),
+            ),
         };
         let label = |choice: MeetingSummaries| match choice {
             MeetingSummaries::Off => tr("Off"),
             MeetingSummaries::Mac => tr("On this Mac"),
             MeetingSummaries::OpenCode => "OpenCode",
+            MeetingSummaries::Api => tr("AI API"),
         };
         let options = [
             SummariesOption {
@@ -372,6 +376,11 @@ fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
                     tr("Sends the transcript to your OpenCode model")
                 }),
                 disabled: managed,
+            },
+            SummariesOption {
+                choice: MeetingSummaries::Api,
+                detail: Some(tr("Uses the provider configured in AI analysis below")),
+                disabled: false,
             },
         ];
         let menu = Menu::Pick("meeting-summaries");
@@ -429,21 +438,48 @@ fn summaries_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
             .into(),
         );
     } else {
+        let non_mac_options = [
+            MeetingSummaries::Off,
+            MeetingSummaries::OpenCode,
+            MeetingSummaries::Api,
+        ];
+        let label = |choice: MeetingSummaries| match choice {
+            MeetingSummaries::Off => tr("Off"),
+            MeetingSummaries::OpenCode => "OpenCode",
+            MeetingSummaries::Api => tr("AI API"),
+            MeetingSummaries::Mac => tr("On this Mac"),
+        };
+        let description = match chosen {
+            MeetingSummaries::Off => tr("No titles or summaries"),
+            MeetingSummaries::OpenCode => tr("Sends the transcript to your OpenCode model"),
+            MeetingSummaries::Api => tr("Uses the provider configured in AI analysis below"),
+            MeetingSummaries::Mac => tr("Requires macOS"),
+        };
+        let current = non_mac_options
+            .iter()
+            .position(|c| *c == chosen)
+            .unwrap_or(0);
+        let control = super::general::pick_select(
+            ui,
+            p,
+            "meeting-summaries",
+            tr("Summaries"),
+            non_mac_options.iter().map(|c| label(*c)).collect(),
+            current,
+            move |ui, idx| {
+                let choice = non_mac_options[idx];
+                ui.update(|settings| settings.meetings.summaries = choice);
+            },
+            layer,
+        );
         rows.push(
-            icon_toggle_row(
+            super::controls::icon_described_row(
                 p,
                 "meeting-summaries",
                 &icons::SPARKLES,
                 tr("Summaries"),
-                tr("Titles and short summaries. Sends the transcript to your OpenCode model"),
-                chosen == MeetingSummaries::OpenCode,
-                |ui: &mut Ui| {
-                    let summaries = match ui.settings.meetings.summaries {
-                        MeetingSummaries::OpenCode => MeetingSummaries::Off,
-                        _ => MeetingSummaries::OpenCode,
-                    };
-                    ui.update(|settings| settings.meetings.summaries = summaries);
-                },
+                Some((description.to_owned(), p.muted())),
+                control,
             )
             .into(),
         );
@@ -695,7 +731,17 @@ pub(super) fn meetings_settings(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<E
             .into(),
         );
     }
-    let mut sections = vec![card(p, "meetings", rows)];
+    let mut audio_rows = super::general::microphone_rows(ui, p, layer);
+    if ui.platform.caps.permissions && !ui.platform.system_audio {
+        audio_rows.extend(rows);
+    } else {
+        audio_rows.extend(rows.into_iter().skip(1));
+    }
+    let mut sections = vec![
+        super::meetings::cloud_settings::cloud_transcription_section(ui, p, layer),
+        super::meetings::cloud_settings::ai_analysis_section(ui, p, layer),
+        section(p, "meeting-audio", tr("Audio"), audio_rows),
+    ];
     if meetings.enabled {
         sections.push(call_start_section(ui, p, layer));
         sections.push(section(p, "recording", tr("Recording"), recording));

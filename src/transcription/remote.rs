@@ -16,6 +16,7 @@ use crate::policy::{Lock, Policy};
 use crate::transcription::engine::{Source, Transcribed};
 use crate::transcription::hotwords::Hotwords;
 
+pub(crate) mod azure_fast;
 pub(crate) mod capture;
 pub(crate) mod custom;
 mod multipart;
@@ -604,7 +605,7 @@ fn prepare_with_session(request: &RemoteRequest, session_id: String) -> Result<P
     })
 }
 
-pub(super) fn random_hex_id() -> Result<String, String> {
+pub(crate) fn random_hex_id() -> Result<String, String> {
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random)
         .map_err(|error| format!("could not create a transcription ID: {error}"))?;
@@ -616,7 +617,7 @@ pub(super) fn random_hex_id() -> Result<String, String> {
     Ok(id)
 }
 
-pub(super) fn wav_bytes(samples: &[f32]) -> Result<Vec<u8>, String> {
+pub(crate) fn wav_bytes(samples: &[f32]) -> Result<Vec<u8>, String> {
     let mut bytes = Cursor::new(Vec::new());
     {
         let spec = hound::WavSpec {
@@ -653,7 +654,7 @@ pub(super) fn is_loopback(url: &url::Url) -> bool {
     }
 }
 
-pub(super) fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
