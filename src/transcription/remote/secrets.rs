@@ -309,12 +309,15 @@ fn is_sensitive_header_name(name: &str) -> bool {
 /// before logging or showing errors in the UI.
 pub fn redact_secrets(message: &str, secrets: &CustomSecrets) -> String {
     let mut out = message.to_owned();
-    if secrets.api_key.len() >= 4 {
+    let trimmed = secrets.api_key.trim();
+    if trimmed.len() >= 4 {
         out = out.replace(&secrets.api_key, "<redacted>");
-        let bare = secrets
-            .api_key
+        out = out.replace(trimmed, "<redacted>");
+        let bare = trimmed
             .strip_prefix("Bearer ")
-            .or_else(|| secrets.api_key.strip_prefix("bearer "))
+            .or_else(|| trimmed.strip_prefix("bearer "))
+            .or_else(|| trimmed.strip_prefix("Token "))
+            .or_else(|| trimmed.strip_prefix("token "))
             .map(str::trim)
             .unwrap_or("");
         if bare.len() >= 4 {
@@ -507,5 +510,16 @@ mod tests {
         assert_eq!(on_disk["future_bool"], serde_json::Value::Bool(true));
         assert_eq!(on_disk["api_key"], serde_json::json!("legacy-key"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn redact_secrets_strips_token_prefix_and_surrounding_whitespace() {
+        let secrets = CustomSecrets::with_api_key("  Token dg-secret-98765  ");
+        let redacted = redact_secrets(
+            "bad header '  Token dg-secret-98765  ' and bare dg-secret-98765",
+            &secrets,
+        );
+        assert!(!redacted.contains("dg-secret-98765"), "{redacted}");
+        assert!(redacted.contains("<redacted>"), "{redacted}");
     }
 }

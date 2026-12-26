@@ -41,10 +41,8 @@ pub(crate) fn validate(
     secrets: &CustomSecrets,
 ) -> Result<(), String> {
     let base_url = settings.effective_base_url();
-    if !crate::app_settings::valid_http_base_url(&base_url) {
-        return Err(
-            "AI API base URL must use http:// or https:// without a query or fragment".into(),
-        );
+    if !crate::app_settings::valid_http_endpoint_url(&base_url) {
+        return Err("AI API base URL must use http:// or https:// without a fragment".into());
     }
     if settings.effective_model().trim().is_empty() {
         return Err("enter an AI model name in Meetings › Settings › AI analysis".into());
@@ -501,5 +499,24 @@ mod tests {
         assert!(!err.contains("sk-top-secret-999"), "{err}");
         assert!(err.contains("<redacted>"), "{err}");
         err_server.join().unwrap();
+    }
+
+    #[test]
+    fn validate_accepts_azure_query_params_and_rejects_fragments() {
+        let azure = MeetingAiSettings {
+            provider: MeetingAiProvider::OpenaiCompatible,
+            base_url:
+                "https://myres.openai.azure.com/openai/deployments/gpt-4o?api-version=2024-10-21"
+                    .into(),
+            model: "gpt-4o".into(),
+            ..Default::default()
+        };
+        assert!(validate(&azure, &secret("azure-key")).is_ok());
+
+        let with_fragment = MeetingAiSettings {
+            base_url: "https://api.openai.com/v1#section".into(),
+            ..azure
+        };
+        assert!(validate(&with_fragment, &secret("azure-key")).is_err());
     }
 }

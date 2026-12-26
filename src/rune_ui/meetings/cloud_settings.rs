@@ -262,6 +262,13 @@ fn chunked_rows(ui: &Ui, p: Paint, draft: &CloudDraft, layer: &mut Vec<El>) -> V
                     .cloud_transcription
                     .chunked_secret_slot();
                 let key = ui.meetings.cloud.chunked_api_key.text.trim().to_owned();
+                if key.is_empty() {
+                    ui.meetings.cloud.chunked_notice = Some((
+                        "Enter an API key to save, or click Clear to remove the saved key".into(),
+                        true,
+                    ));
+                    return;
+                }
                 let notice = match save_meeting_secret(&slot, key, BTreeMap::new()) {
                     Ok(()) => {
                         ui.meetings.cloud.chunked_api_key = TextEdit::new("");
@@ -412,6 +419,13 @@ fn streaming_rows(ui: &Ui, p: Paint, draft: &CloudDraft, layer: &mut Vec<El>) ->
                     .streaming_protocol
                     .secret_slot();
                 let key = ui.meetings.cloud.streaming_api_key.text.trim().to_owned();
+                if key.is_empty() {
+                    ui.meetings.cloud.streaming_notice = Some((
+                        "Enter an API key to save, or click Clear to remove the saved key".into(),
+                        true,
+                    ));
+                    return;
+                }
                 let notice = match save_meeting_secret(&slot, key, BTreeMap::new()) {
                     Ok(()) => {
                         ui.meetings.cloud.streaming_api_key = TextEdit::new("");
@@ -532,6 +546,13 @@ pub(in crate::rune_ui) fn ai_analysis_section(ui: &Ui, p: Paint, layer: &mut Vec
             |ui| {
                 let slot = ui.settings.meetings.ai.provider.secret_slot();
                 let key = ui.meetings.cloud.ai_api_key.text.trim().to_owned();
+                if key.is_empty() {
+                    ui.meetings.cloud.ai_notice = Some((
+                        "Enter an API key to save, or click Clear to remove the saved key".into(),
+                        true,
+                    ));
+                    return;
+                }
                 let notice = match save_meeting_secret(&slot, key, BTreeMap::new()) {
                     Ok(()) => {
                         ui.meetings.cloud.ai_api_key = TextEdit::new("");
@@ -643,12 +664,25 @@ fn save_chunked_fields(ui: &mut Ui) {
     let base_url = ui.meetings.cloud.chunked_base_url.text.trim().to_owned();
     let model = ui.meetings.cloud.chunked_model.text.trim().to_owned();
     let language = ui.meetings.cloud.chunked_language.text.trim().to_owned();
+    let pending_key = ui.meetings.cloud.chunked_api_key.text.trim().to_owned();
     ui.update(|settings| {
         let c = &mut settings.meetings.cloud_transcription;
         c.chunked_base_url = base_url;
         c.chunked_model = model;
         c.chunked_language = language;
     });
+    if !pending_key.is_empty() {
+        let slot = ui
+            .settings
+            .meetings
+            .cloud_transcription
+            .chunked_secret_slot();
+        if let Err(error) = save_meeting_secret(&slot, pending_key, BTreeMap::new()) {
+            ui.meetings.cloud.chunked_notice = Some((error, true));
+            return;
+        }
+        ui.meetings.cloud.chunked_api_key = TextEdit::new("");
+    }
     ui.meetings.cloud.chunked_notice = Some(("Saved cloud transcription settings".into(), false));
 }
 
@@ -656,12 +690,26 @@ fn save_streaming_fields(ui: &mut Ui) {
     let url = ui.meetings.cloud.streaming_url.text.trim().to_owned();
     let model = ui.meetings.cloud.streaming_model.text.trim().to_owned();
     let language = ui.meetings.cloud.streaming_language.text.trim().to_owned();
+    let pending_key = ui.meetings.cloud.streaming_api_key.text.trim().to_owned();
     ui.update(|settings| {
         let c = &mut settings.meetings.cloud_transcription;
         c.streaming_url = url;
         c.streaming_model = model;
         c.streaming_language = language;
     });
+    if !pending_key.is_empty() {
+        let slot = ui
+            .settings
+            .meetings
+            .cloud_transcription
+            .streaming_protocol
+            .secret_slot();
+        if let Err(error) = save_meeting_secret(&slot, pending_key, BTreeMap::new()) {
+            ui.meetings.cloud.streaming_notice = Some((error, true));
+            return;
+        }
+        ui.meetings.cloud.streaming_api_key = TextEdit::new("");
+    }
     ui.meetings.cloud.streaming_notice = Some(("Saved streaming settings".into(), false));
 }
 
@@ -669,12 +717,21 @@ fn save_ai_fields(ui: &mut Ui) {
     let base_url = ui.meetings.cloud.ai_base_url.text.trim().to_owned();
     let model = ui.meetings.cloud.ai_model.text.trim().to_owned();
     let custom_prompt = ui.meetings.cloud.ai_custom_prompt.text.trim().to_owned();
+    let pending_key = ui.meetings.cloud.ai_api_key.text.trim().to_owned();
     ui.update(|settings| {
         let ai = &mut settings.meetings.ai;
         ai.base_url = base_url;
         ai.model = model;
         ai.live_custom_prompt = custom_prompt;
     });
+    if !pending_key.is_empty() {
+        let slot = ui.settings.meetings.ai.provider.secret_slot();
+        if let Err(error) = save_meeting_secret(&slot, pending_key, BTreeMap::new()) {
+            ui.meetings.cloud.ai_notice = Some((error, true));
+            return;
+        }
+        ui.meetings.cloud.ai_api_key = TextEdit::new("");
+    }
     ui.meetings.cloud.ai_notice = Some(("Saved AI analysis settings".into(), false));
 }
 

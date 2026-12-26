@@ -2,6 +2,7 @@
 //! audio chunks against Azure Speech Fast Transcription (`MAI-Transcribe-2.5`)
 //! or any Custom API protocol supported by `transcription::remote::custom`.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -63,9 +64,9 @@ impl RemoteChunkModel {
         raw_hotwords: &str,
     ) -> Result<Self> {
         let base_url = settings.effective_chunked_base_url();
-        if !crate::app_settings::valid_http_base_url(&base_url) {
+        if !crate::app_settings::valid_http_endpoint_url(&base_url) {
             return Err(eyre!(
-                "meeting transcription base URL must use http:// or https:// without a query or fragment"
+                "meeting transcription base URL must use http:// or https:// without a fragment"
             ));
         }
         let is_loopback = url::Url::parse(&base_url)
@@ -144,8 +145,11 @@ impl RemoteChunkModel {
                 phrases: &self.phrases,
                 extra_body: &extra,
             };
-            let result = azure_fast::transcribe(&request, &self.secrets, &self.cancel)
+            let mut result = azure_fast::transcribe(&request, &self.secrets, &self.cancel)
                 .map_err(|error| eyre!(redact_secrets(&error, &self.secrets)))?;
+            if self.settings.chunked_diarization {
+                apply_speaker_labels(&mut result.transcript, &result.phrase_speakers);
+            }
             return Ok(result.transcript);
         }
 
@@ -238,6 +242,28 @@ impl ChunkTranscriber for MeetingChunkModel {
     }
 }
 
+fn apply_speaker_labels(transcript: &mut Transcript, speakers: &[Option<u32>]) {
+    let distinct: BTreeSet<u32> = speakers.iter().copied().flatten().collect();
+    if distinct.len() < 2 || transcript.segments.len() != speakers.len() {
+        return;
+    }
+    for (segment, speaker) in transcript.segments.iter_mut().zip(speakers.iter().copied()) {
+        if let Some(id) = speaker {
+            let trimmed = segment.text.trim();
+            if !trimmed.is_empty() {
+                segment.text = format!("[Speaker {id}] {trimmed}");
+            }
+        }
+    }
+    transcript.text = transcript
+        .segments
+        .iter()
+        .map(|s| s.text.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,5 +312,45 @@ mod tests {
         assert_eq!(transcript.text, "Hello meeting");
         assert_eq!(transcript.segments.len(), 1);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn accepts_azure_query_version_url() {
+        let settings = MeetingCloudTranscriptionSettings {
+            chunked_protocol: CustomProtocol::AzureSpeechFast,
+            chunked_base_url: "https://eastus.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15".into(),
+            ..Default::default()
+        };
+        assert!(RemoteChunkModel::new(settings, CustomSecrets::with_api_key("k"), "").is_ok());
+    }
+
+    #[test]
+    fn apply_speaker_labels_prefixes_only_when_multiple_speakers_present() {
+        let mk = |texts: &[&str]| Transcript {
+            text: texts.join(" "),
+            segments: texts
+                .iter()
+                .enumerate()
+                .map(
+                    |(i, t)| crate::transcription::transcript::TranscriptSegment {
+                        start_ms: (i as i64) * 1000,
+                        end_ms: ((i + 1) as i64) * 1000,
+                        text: (*t).to_owned(),
+                    },
+                )
+                .collect(),
+            words: Vec::new(),
+        };
+
+        let mut single = mk(&["Hello", "there"]);
+        apply_speaker_labels(&mut single, &[Some(1), Some(1)]);
+        assert_eq!(single.text, "Hello there");
+        assert_eq!(single.segments[0].text, "Hello");
+
+        let mut multi = mk(&["Hi", "Hey back"]);
+        apply_speaker_labels(&mut multi, &[Some(1), Some(2)]);
+        assert_eq!(multi.segments[0].text, "[Speaker 1] Hi");
+        assert_eq!(multi.segments[1].text, "[Speaker 2] Hey back");
+        assert_eq!(multi.text, "[Speaker 1] Hi [Speaker 2] Hey back");
     }
 }

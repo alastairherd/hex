@@ -424,9 +424,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = vec![0u8; 65536];
-            let n = stream.read(&mut buf).unwrap();
-            let raw = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let raw = read_http_request(&mut stream);
             assert!(raw.starts_with(
                 "POST /speechtotext/transcriptions:transcribe?api-version=2025-10-15 "
             ));
@@ -485,5 +483,39 @@ mod tests {
         assert!(!err.contains("az-secret-key-99"), "{err}");
         assert!(err.contains("<redacted>"), "{err}");
         server2.join().unwrap();
+    }
+
+    fn read_http_request(stream: &mut std::net::TcpStream) -> String {
+        let mut data = Vec::new();
+        let mut buf = [0u8; 4096];
+        let mut header_end = None;
+        let mut content_length = 0usize;
+        loop {
+            let n = stream.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..n]);
+            if header_end.is_none()
+                && let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n")
+            {
+                let end = pos + 4;
+                header_end = Some(end);
+                let headers = String::from_utf8_lossy(&data[..pos]);
+                for line in headers.lines() {
+                    if let Some((name, val)) = line.split_once(':')
+                        && name.trim().eq_ignore_ascii_case("content-length")
+                    {
+                        content_length = val.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            if let Some(end) = header_end
+                && data.len() >= end + content_length
+            {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&data).into_owned()
     }
 }

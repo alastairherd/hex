@@ -310,3 +310,24 @@ pub fn meeting_ai() -> MeetingAiSettings {
         .unwrap_or_else(|error| error.into_inner())
         .clone()
 }
+
+/// Whether `raw` is an http(s) endpoint URL with a host and no fragment or
+/// embedded whitespace/control characters (query parameters such as
+/// `?api-version=...` are allowed for Azure endpoints).
+pub fn valid_http_endpoint_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+    {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    matches!(parsed.scheme(), "http" | "https")
+        && parsed.has_host()
+        && parsed.host_str().is_some_and(|host| !host.is_empty())
+        && parsed.fragment().is_none()
+}

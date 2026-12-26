@@ -364,11 +364,11 @@ pub(crate) enum Destination {
 pub(crate) fn destination(pane: Option<crate::control::Pane>) -> Destination {
     use crate::control::Pane as Named;
     match pane {
-        None | Some(Named::Settings) => Destination::Settings,
+        None | Some(Named::Meetings) => Destination::Meetings(None),
+        Some(Named::Settings) => Destination::Settings,
         Some(Named::Models) => Destination::Models,
         Some(Named::Modes) => Destination::Modes,
         Some(Named::History) => Destination::History,
-        Some(Named::Meetings) => Destination::Meetings(None),
     }
 }
 
@@ -1268,7 +1268,7 @@ fn on_key(ui: &mut Ui, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         // The popover's field and modal scope own this key, not pane shortcuts.
         return false;
     }
-    if find_popover::open_key(ui, event, tx) || shortcuts::on_key(ui, event, tx) {
+    if shortcuts::on_key(ui, event, tx) {
         return true;
     }
     // Ctrl+Q quits Hex on Linux, as Quit Hex in the sidebar does (#808).
@@ -1428,8 +1428,9 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     #[cfg(not(target_os = "windows"))]
     let windows_fallback = false;
     // Labs › Backup microphone's menu names the inputs too.
-    let lists_microphones =
-        ui.pane == Pane::General || (ui.labs_open && ui.settings.labs.backup_microphone);
+    let lists_microphones = ui.pane == Pane::General
+        || (ui.pane == Pane::Meetings && ui.meetings.view == meetings::View::Settings)
+        || (ui.labs_open && ui.settings.labs.backup_microphone);
     if lists_microphones
         && ui.live()
         && on_screen
@@ -1622,7 +1623,6 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(first_run) = onboarding_kit::live::overlay(ui, p, cx.is_reduced_motion()) {
         layer.push(first_run);
     }
-    find_popover::layer(ui, p, window_lifecycle::viewport_size(cx), &mut layer);
     // A file drag shows over everything else in the window, the first run
     // included.
     layer.extend(drop_transcribe::overlay(ui, p));

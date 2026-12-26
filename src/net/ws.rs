@@ -49,7 +49,7 @@ pub fn connect(
 
     let tcp = open_tcp(url, &target_host, port, use_tls)?;
     let _ = tcp.set_nodelay(true);
-    let _ = tcp.set_read_timeout(Some(read_timeout));
+    let _ = tcp.set_read_timeout(Some(CONNECT_TIMEOUT));
     let _ = tcp.set_write_timeout(Some(CONNECT_TIMEOUT));
 
     let mut request = url
@@ -283,6 +283,26 @@ mod tests {
         client.send(Message::Text("hello".into())).unwrap();
         let reply = client.read().unwrap();
         assert_eq!(reply.into_text().unwrap().as_str(), "world");
+        let _ = client.close(None);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn handshake_uses_connect_timeout_before_applying_read_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+            let mut ws = tungstenite::accept(stream).unwrap();
+            std::thread::sleep(Duration::from_millis(120));
+            let _ = ws.close(None);
+        });
+
+        let url = format!("ws://{addr}/realtime");
+        let mut client = connect(&url, &[], Duration::from_millis(15)).unwrap();
+        let err = client.read().unwrap_err();
+        assert!(is_timeout(&err), "expected read timeout, got {err}");
         let _ = client.close(None);
         server.join().unwrap();
     }

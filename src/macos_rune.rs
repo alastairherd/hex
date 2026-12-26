@@ -1390,7 +1390,7 @@ objc2::define_class!(
 
         #[unsafe(method(handleReopen:withReplyEvent:))]
         fn handle_reopen(&self, _event: Option<&AnyObject>, _reply: Option<&AnyObject>) {
-            with_window(|window| show(window, Destination::Settings));
+            with_window(|window| show(window, Destination::Meetings(None)));
         }
 
         /// A manual launch opens the window unless the window is set to stay

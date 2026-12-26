@@ -46,6 +46,7 @@ const MAX_RECONNECTS: usize = 3;
 struct StreamTrack {
     source: MeetingSource,
     origin_ms: u64,
+    session_audio_origin_ms: u64,
     resampler: StreamingResampler,
     sample_rate: u32,
     fed_samples: usize,
@@ -54,6 +55,8 @@ struct StreamTrack {
     socket: Option<WsStream>,
     session_started: Option<Instant>,
     session_ready: bool,
+    awaiting_commit: bool,
+    commit_sent_at: Option<Instant>,
     reconnects: usize,
     failed: bool,
     last_sent: Instant,
@@ -68,6 +71,7 @@ impl StreamTrack {
         Ok(Self {
             source,
             origin_ms,
+            session_audio_origin_ms: origin_ms,
             resampler,
             sample_rate,
             fed_samples: 0,
@@ -76,6 +80,8 @@ impl StreamTrack {
             socket: None,
             session_started: None,
             session_ready: false,
+            awaiting_commit: false,
+            commit_sent_at: None,
             reconnects: 0,
             failed: false,
             last_sent: Instant::now(),
@@ -113,16 +119,45 @@ impl StreamTrack {
         }
         self.socket = Some(socket);
         self.session_started = Some(Instant::now());
+        self.session_audio_origin_ms = self.current_ms();
+        self.awaiting_commit = false;
+        self.commit_sent_at = None;
         self.last_sent = Instant::now();
         Ok(())
     }
 
+    fn flush_partial(&mut self) {
+        let trimmed = self.partial_text.trim().to_owned();
+        if !trimmed.is_empty() {
+            let end_ms = self.current_ms().max(self.origin_ms + 1);
+            let start_ms = self
+                .utterance_start_ms
+                .take()
+                .unwrap_or(end_ms.saturating_sub(500));
+            let final_end = end_ms.max(start_ms + 1);
+            self.transcript.entries.push(TranscriptEntry::new(
+                self.source,
+                start_ms,
+                final_end,
+                trimmed,
+            ));
+            self.transcript.entry_words.push(Vec::new());
+            self.transcript.settled_ms = self.transcript.settled_ms.max(final_end);
+        }
+        self.partial_text.clear();
+        self.utterance_start_ms = None;
+    }
+
     fn disconnect(&mut self) {
+        self.flush_partial();
         if let Some(mut socket) = self.socket.take() {
             let _ = socket.close(None);
         }
         self.session_started = None;
         self.session_ready = false;
+        self.utterance_start_ms = None;
+        self.awaiting_commit = false;
+        self.commit_sent_at = None;
     }
 
     fn flush_audio(
@@ -166,10 +201,16 @@ impl StreamTrack {
                 socket
                     .send(Message::Text(commit_message().into()))
                     .map_err(|error| eyre!(redact_secrets(&error.to_string(), secrets)))?;
+                self.awaiting_commit = true;
+                self.commit_sent_at = Some(Instant::now());
             } else if self
                 .session_started
                 .is_some_and(|start| start.elapsed() >= SESSION_ROTATE_AGE)
                 && !self.commit_detector.has_pending_speech()
+                && (!self.awaiting_commit
+                    || self
+                        .commit_sent_at
+                        .is_some_and(|at| at.elapsed() >= Duration::from_secs(5)))
             {
                 // Rotate proactively before Azure's 1-hour session limit.
                 self.disconnect();
@@ -183,8 +224,13 @@ impl StreamTrack {
         while let Some(socket) = self.socket.as_mut() {
             match socket.read() {
                 Ok(Message::Text(text)) => {
-                    if self.handle_event(parse_server_message(protocol, &text))? {
-                        dirty = true;
+                    match self.handle_event(parse_server_message(protocol, &text)) {
+                        Ok(true) => dirty = true,
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.disconnect();
+                            return Err(error);
+                        }
                     }
                 }
                 Ok(Message::Close(_)) => {
@@ -223,17 +269,20 @@ impl StreamTrack {
                 Ok(true)
             }
             ServerEvent::Final { text, words } => {
+                self.awaiting_commit = false;
+                self.commit_sent_at = None;
                 let end_ms = self.current_ms().max(self.origin_ms + 1);
                 let start_ms = self
                     .utterance_start_ms
                     .take()
                     .unwrap_or_else(|| end_ms.saturating_sub(1_000))
                     .min(end_ms.saturating_sub(1));
+                let word_origin = self.session_audio_origin_ms;
                 let entry_words: Vec<WordTiming> = words
                     .into_iter()
                     .map(|word| {
-                        let w_start = self.origin_ms + word.start_ms.max(0) as u64;
-                        let w_end = (self.origin_ms + word.end_ms.max(0) as u64).max(w_start);
+                        let w_start = word_origin + word.start_ms.max(0) as u64;
+                        let w_end = (word_origin + word.end_ms.max(0) as u64).max(w_start);
                         WordTiming {
                             start_ms: w_start,
                             end_ms: w_end,
@@ -283,21 +332,7 @@ impl StreamTrack {
             }
             thread::sleep(Duration::from_millis(25));
         }
-        if !self.partial_text.trim().is_empty() {
-            let end_ms = self.current_ms().max(self.origin_ms + 1);
-            let start_ms = self
-                .utterance_start_ms
-                .take()
-                .unwrap_or(end_ms.saturating_sub(500));
-            self.transcript.entries.push(TranscriptEntry::new(
-                self.source,
-                start_ms,
-                end_ms.max(start_ms + 1),
-                self.partial_text.trim().to_owned(),
-            ));
-            self.transcript.entry_words.push(Vec::new());
-            self.partial_text.clear();
-        }
+        self.flush_partial();
         self.disconnect();
     }
 }
@@ -317,7 +352,7 @@ pub(super) fn run_streaming(
             Ok(secrets) => secrets,
             Err(error) => {
                 persist_stream_error(directory, &error);
-                return empty_outcome(selection, names);
+                return empty_outcome(selection, names, error);
             }
         },
     };
@@ -325,7 +360,7 @@ pub(super) fn run_streaming(
         Ok(url) => url,
         Err(error) => {
             persist_stream_error(directory, &error);
-            return empty_outcome(selection, names);
+            return empty_outcome(selection, names, error);
         }
     };
     let protocol = settings.streaming_protocol;
@@ -459,22 +494,43 @@ pub(super) fn run_streaming(
         track.finish_stream(protocol, &secrets);
     }
     write_streaming_snapshot(directory, &tracks, &envelope, &mut names);
+    let any_succeeded = tracks
+        .iter()
+        .flatten()
+        .any(|t| !t.failed || !t.transcript.entries.is_empty());
+    let origin_ms = tracks
+        .iter()
+        .flatten()
+        .map(|t| t.origin_ms)
+        .min()
+        .unwrap_or(0);
     let [system, microphone] = tracks;
-    let finalize_track = |track: Option<StreamTrack>| {
-        track.and_then(|t| {
-            if t.failed && t.transcript.entries.is_empty() {
-                None
-            } else {
-                Some(t.transcript)
-            }
-        })
+    let outcome_tracks = if any_succeeded {
+        [
+            Some(
+                system
+                    .map(|t| t.transcript)
+                    .unwrap_or_else(|| TrackTranscript::new(MeetingSource::System, origin_ms)),
+            ),
+            Some(
+                microphone
+                    .map(|t| t.transcript)
+                    .unwrap_or_else(|| TrackTranscript::new(MeetingSource::Microphone, origin_ms)),
+            ),
+        ]
+    } else {
+        [None, None]
     };
     let outcome = RollingOutcome {
-        tracks: [finalize_track(system), finalize_track(microphone)],
+        tracks: outcome_tracks,
         envelope,
-        model: MeetingChunkModel::Unavailable(
-            last_error.unwrap_or_else(|| "streaming session completed".into()),
-        ),
+        model: MeetingChunkModel::Unavailable(last_error.unwrap_or_else(|| {
+            if any_succeeded {
+                "streaming session completed".into()
+            } else {
+                "real-time streaming transcription failed".into()
+            }
+        })),
     };
     let _ = selection;
     (outcome, names.finish())
@@ -483,14 +539,13 @@ pub(super) fn run_streaming(
 fn empty_outcome(
     _selection: &TranscriptionSelection,
     names: LiveNames,
+    reason: String,
 ) -> (RollingOutcome, LiveCarryover) {
     (
         RollingOutcome {
             tracks: [None, None],
             envelope: EchoEnvelope::default(),
-            model: MeetingChunkModel::Unavailable(
-                "real-time WebSocket transcription is not configured".into(),
-            ),
+            model: MeetingChunkModel::Unavailable(reason),
         },
         names.finish(),
     )
@@ -843,5 +898,128 @@ mod tests {
         assert_eq!(system.entries[0].text, "Hello Deepgram.");
         assert_eq!(system.entry_words[0].len(), 2);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn server_error_disconnects_socket_and_preserves_sibling_track() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            for idx in 0..2 {
+                let (stream, _) = listener.accept().unwrap();
+                let mut ws = tungstenite::accept(stream).unwrap();
+                if idx == 0 {
+                    // System track receives an error immediately.
+                    ws.send(Message::Text(
+                        r#"{"type":"error","error":{"message":"boom"}}"#.into(),
+                    ))
+                    .unwrap();
+                    let _ = ws.close(None);
+                } else {
+                    // Microphone track completes normally.
+                    for _ in 0..20 {
+                        match ws.read() {
+                            Ok(Message::Text(msg)) if msg.contains("input_audio_buffer.commit") => {
+                                ws.send(Message::Text(
+                                    r#"{"type":"conversation.item.input_audio_transcription.completed","transcript":"Mic survived."}"#.into(),
+                                ))
+                                .unwrap();
+                                break;
+                            }
+                            Ok(_) => {}
+                            Err(_) => break,
+                        }
+                    }
+                    let _ = ws.close(None);
+                }
+            }
+            // Extra accepts in case the failing track reconnects.
+            let _ = listener.set_nonblocking(true);
+            for _ in 0..10 {
+                if let Ok((stream, _)) = listener.accept() {
+                    let mut ws = tungstenite::accept(stream).unwrap();
+                    let _ = ws.send(Message::Text(
+                        r#"{"type":"error","error":{"message":"boom"}}"#.into(),
+                    ));
+                    let _ = ws.close(None);
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+
+        let dir = std::env::temp_dir().join(format!(
+            "hex-stream-sibling-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let settings = MeetingCloudTranscriptionSettings {
+            streaming_protocol: StreamingProtocol::AzureMaiRealtime,
+            streaming_url: format!("ws://{addr}/mai/v1/realtime"),
+            streaming_model: "MAI-Transcribe-2-Streaming".into(),
+            ..Default::default()
+        };
+        let secrets = CustomSecrets::with_api_key("azure-key");
+        let (tx, rx) = mpsc::sync_channel(8);
+        tx.send(AudioPacket {
+            source: MeetingSource::System,
+            pts_us: Some(0),
+            arrival_us: 0,
+            position: 0,
+            sample_rate: 16_000,
+            samples: vec![0.1_f32; 1_600],
+            resumed: false,
+        })
+        .unwrap();
+        tx.send(AudioPacket {
+            source: MeetingSource::Microphone,
+            pts_us: Some(0),
+            arrival_us: 100_000,
+            position: 0,
+            sample_rate: 16_000,
+            samples: vec![0.1_f32; 1_600],
+            resumed: false,
+        })
+        .unwrap();
+        drop(tx);
+        let (outcome, _) = run_streaming(
+            &dir,
+            &TranscriptionSelection::default(),
+            settings,
+            Some(secrets),
+            rx,
+            LiveNames::default(),
+        );
+        let _ = server.join();
+        assert!(outcome.tracks[0].is_some(), "system slot should stay Some");
+        let mic = outcome.tracks[1].as_ref().expect("mic track must survive");
+        assert_eq!(mic.entries.len(), 1);
+        assert_eq!(mic.entries[0].text, "Mic survived.");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn word_timings_use_reconnect_session_audio_origin() {
+        let mut track = StreamTrack::new(MeetingSource::System, 1_000, 16_000).unwrap();
+        // Simulate 30 seconds of audio already fed before a reconnect.
+        track.fed_samples = 30 * INPUT_RATE;
+        track.session_audio_origin_ms = track.current_ms();
+        assert_eq!(track.session_audio_origin_ms, 31_000);
+
+        let dirty = track
+            .handle_event(ServerEvent::Final {
+                text: "After reconnect".into(),
+                words: vec![crate::transcription::transcript::TranscriptSegment {
+                    text: "After".into(),
+                    start_ms: 200,
+                    end_ms: 500,
+                }],
+            })
+            .unwrap();
+        assert!(dirty);
+        assert_eq!(track.transcript.entry_words[0][0].start_ms, 31_200);
+        assert_eq!(track.transcript.entry_words[0][0].end_ms, 31_500);
     }
 }

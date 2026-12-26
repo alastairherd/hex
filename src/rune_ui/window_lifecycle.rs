@@ -144,6 +144,7 @@ pub(super) fn sync_window_scale(ui: &mut Ui, tx: &mut Tx) {
 
 /// The window's zoomed layout size for overlay positioning, falling back to
 /// `cx.window_size()` on the first frame before layout measurements land.
+#[allow(dead_code)]
 pub(super) fn viewport_size(cx: &Cx<Ui>) -> Option<[f32; 2]> {
     cx.layout_size("window").or_else(|| {
         let (w, h) = cx.window_size();
